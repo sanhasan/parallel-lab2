@@ -1,0 +1,57 @@
+name: Tests and benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  correctness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: cmuparlay/parlaylib
+          ref: 51017699dcc421f80479cdb238d3092233ad0d26
+          path: parlaylib
+      - name: Build and run tests
+        run: ./run.sh --tests-only
+
+  speedup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SIZE: "500"
+      RUNS: "5"
+      THREADS: "4"
+      SPEED_UP: "3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: cmuparlay/parlaylib
+          ref: 51017699dcc421f80479cdb238d3092233ad0d26
+          path: parlaylib
+      - name: Run BFS benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          ./benchmark.sh 2>&1 | tee benchmark-results.md
+      - name: Publish benchmark summary
+        if: always()
+        run: |
+          {
+            echo "## BFS"
+            echo
+            echo "Куб ${SIZE}³ · Запусков ${RUNS} · Потоков ${THREADS}"
+            echo
+            echo "Требования — seq / par(${THREADS}) ≥ ${SPEED_UP}× и время seq < времени par(1)."
+            echo
+            cat benchmark-results.md
+          } >> "$GITHUB_STEP_SUMMARY"
