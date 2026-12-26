@@ -7,9 +7,13 @@
 
 constexpr int BLOCK_SIZE = 50;
 
+struct alignas(64) Buffer {
+    std::vector<Point> points;
+};
+
 struct Block {
     std::queue<Point> q;
-    std::vector<Point> incoming[6];
+    Buffer incoming[6];
 };
 
 void parallel_blocks(int left, int right, int batchSize, const auto& f) {
@@ -67,7 +71,7 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
 
             if (crosses[d]) {
                 int block = i + xx + yy * blocks_cnt + zz * sqw;
-                blocks[block].incoming[d].push_back(u);
+                blocks[block].incoming[d].points.push_back(u);
             } else if (dist[u] == -1) {
                 dist[u] = depth;
                 q.push(u);
@@ -79,13 +83,13 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
 void update_after_step(std::vector<Block>& blocks, int i, Tensor& dist,
                                          int depth) {
     for (auto& buffer : blocks[i].incoming) {
-        for (Point u : buffer) {
+        for (Point u : buffer.points) {
             if (dist[u] == -1) {
                 dist[u] = depth;
                 blocks[i].q.push(u);
             }
         }
-        buffer.clear();
+        buffer.points.clear();
     }
 }
 
