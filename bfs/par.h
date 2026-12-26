@@ -1,0 +1,110 @@
+#pragma once
+
+#include "utils.h"
+#include <parlay/parallel.h>
+#include <queue>
+#include <vector>
+
+constexpr int BLOCK_SIZE = 50;
+
+struct Block {
+    std::queue<Point> q;
+    std::vector<Point> incoming[6];
+};
+
+void parallel_blocks(int left, int right, int batchSize, const auto& f) {
+    if (right - left <= batchSize) {
+        for (int i = left; i < right; ++i) {
+            f(i);
+        }
+        return;
+    }
+
+    int mid = (left + right) / 2;
+    parlay::par_do(
+        [&] { parallel_blocks(left, mid, batchSize, f); },
+        [&] { parallel_blocks(mid, right, batchSize, f); }
+    );
+}
+
+int block_index(Point p, int blocks_cnt) {
+    int x = p.x / BLOCK_SIZE;
+    int y = p.y / BLOCK_SIZE;
+    int z = p.z / BLOCK_SIZE;
+    return x + y * blocks_cnt + z * blocks_cnt * blocks_cnt;
+}
+
+void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
+                         int blocks_cnt, int depth) {
+    int n = dist.n;
+    auto& q = blocks[i].q;
+    if (q.empty()) {
+        return;
+    }
+
+    int sz = q.size();
+    while (sz-- > 0) {
+        auto [x, y, z] = q.front();
+        q.pop();
+
+        for (int d = 0; d < 6; ++d) {
+            auto [xx, yy, zz] = directions[d];
+            Point u{x + xx, y + yy, z + zz};
+            if (!u.inside(n)) {
+                continue;
+            }
+
+            int block = block_index(u, blocks_cnt);
+            if (block != i) {
+                blocks[block].incoming[d].push_back(u);
+            } else if (dist[u] == -1) {
+                dist[u] = depth;
+                q.push(u);
+            }
+        }
+    }
+}
+
+void update_after_step(std::vector<Block>& blocks, int i, Tensor& dist,
+                                         int depth) {
+    for (auto& buffer : blocks[i].incoming) {
+        for (Point u : buffer) {
+            if (dist[u] == -1) {
+                dist[u] = depth;
+                blocks[i].q.push(u);
+            }
+        }
+        buffer.clear();
+    }
+}
+
+Tensor par(int n, Point start) {
+    Tensor dist(n);
+    int blocks_cnt = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    int blocks_total = blocks_cnt * blocks_cnt * blocks_cnt;
+    std::vector<Block> blocks(blocks_total);
+
+    dist[start] = 0;
+    blocks[block_index(start, blocks_cnt)].q.push(start);
+
+    for (int depth = 1; ; ++depth) {
+        parallel_blocks(0, blocks_total, blocks_cnt, [&](int i) {
+            bfs(blocks, i, dist, blocks_cnt, depth);
+        });
+
+        parallel_blocks(0, blocks_total, blocks_cnt, [&](int i) {
+            update_after_step(blocks, i, dist, depth);
+        });
+
+        bool done = true;
+        for (const auto& block : blocks) {
+            if (!block.q.empty()) {
+                done = false;
+                break;
+            }
+        }
+        if (done) {
+            return dist;
+        }
+    }
+}
