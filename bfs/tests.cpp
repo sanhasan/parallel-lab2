@@ -7,6 +7,12 @@
 
 void check_bfs(Point start, const Tensor& expected) {
     int n = expected.n;
+    if (!start.inside(n)) {
+        std::cerr << "Invalid BFS test: n=" << n
+                  << " start=(" << start.x << ", " << start.y << ", " << start.z << ")\n";
+        std::exit(1);
+    }
+
     Tensor sequential = seq(n, start);
     Tensor parallel = par(n, start);
 
@@ -72,9 +78,9 @@ void check_manhattan_distances(int n, Point start) {
 }
 
 void test_block_boundaries() {
-    check_manhattan_distances(50, {50, 50, 50});
-    check_manhattan_distances(67, {66, 67, 66});
-    check_manhattan_distances(86, {1, 86, 43});
+    check_manhattan_distances(51, {50, 50, 50});
+    check_manhattan_distances(68, {66, 67, 66});
+    check_manhattan_distances(87, {1, 86, 43});
     check_manhattan_distances(100, {25, 50, 75});
 }
 

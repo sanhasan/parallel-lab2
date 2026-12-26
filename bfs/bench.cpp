@@ -5,6 +5,7 @@
 #include <iomanip>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <string>
 
 using Clock = std::chrono::steady_clock;
@@ -14,8 +15,12 @@ double seconds_since(Clock::time_point begin) {
 }
 
 void print_times(double seqTime, double oneTime, double parTime) {
-    std::cout << " | " << seqTime << " | " << oneTime << " | " << parTime
-              << " | " << seqTime / parTime << "x | " << oneTime / parTime << "x |\n";
+    std::cout << std::right
+              << " | " << std::setw(9) << seqTime
+              << " | " << std::setw(9) << oneTime
+              << " | " << std::setw(9) << parTime
+              << " | " << std::setw(11) << seqTime / parTime << "x"
+              << " | " << std::setw(11) << seqTime / oneTime << "x |\n";
 }
 
 int main(int argc, char* argv[]) {
@@ -32,9 +37,9 @@ int main(int argc, char* argv[]) {
     std::uniform_int_distribution<int> uniform_rng(0, n - 1);
 
     std::cout << std::fixed << std::setprecision(3)
-              << "Куб " << n * n * n << " N = " << threads << " потоков\n\n"
-              << "| Старт | seq, с | par(1), с | par(N), с | seq / par(N) | par(1) / par(N) |\n"
-              << "|---|---:|---:|---:|---:|---:|\n";
+              << "Куб " << n * n * n << " элементов · N = " << threads << " потоков\n\n"
+              << "| Старт              |    seq, с | par(1), с | par(N), с | seq / par(N) | seq / par(1) |\n"
+              << "|--------------------|----------:|----------:|----------:|-------------:|-------------:|\n";
 
     double seqTotal = 0, oneTotal = 0, parTotal = 0;
     for (int i = 0; i < runs; ++i) {
@@ -67,11 +72,13 @@ int main(int argc, char* argv[]) {
         seqTotal += seqTime;
         oneTotal += oneTime;
         parTotal += parTime;
-        std::cout << "| (" << start.x << ", " << start.y << ", " << start.z << ")";
+        std::ostringstream point;
+        point << '(' << start.x << ", " << start.y << ", " << start.z << ')';
+        std::cout << "| " << std::left << std::setw(18) << point.str();
         print_times(seqTime, oneTime, parTime);
     }
 
-    std::cout << "| **Среднее**";
+    std::cout << "| **Среднее**       ";
     print_times(seqTotal / runs, oneTotal / runs, parTotal / runs);
 
     bool passed = true;
