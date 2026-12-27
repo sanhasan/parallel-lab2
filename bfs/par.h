@@ -80,11 +80,11 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
         for (int d = 0; d < 6; ++d) {
             auto [xx, yy, zz] = directions[d];
             Point u{x + xx, y + yy, z + zz};
-            if (!u.inside(n)) {
-                continue;
-            }
 
             if (crosses[d]) {
+                if (!u.inside(n)) {
+                    continue;
+                }
                 int block = i + xx + yy * blocks_cnt + zz * sqw;
                 blocks[block].incoming[d].points[out].push_back(u);
             } else if (dist[u] == -1) {
