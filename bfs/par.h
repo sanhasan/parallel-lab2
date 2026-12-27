@@ -96,9 +96,9 @@ void update_after_step(std::vector<Block>& blocks, int i, Tensor& dist,
 
 Tensor par(int n, Point start) {
     Tensor dist(n);
-    std::size_t plane = dist.n * dist.n;
+    std::size_t sqw = dist.n * dist.n;
     parallel_blocks(0, n, 1, [&](int z) {
-        std::fill_n(dist.data.get() + z * plane, plane, -1);
+        std::fill_n(dist.data.get() + z * sqw, sqw, -1);
     });
 
     int blocks_cnt = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
