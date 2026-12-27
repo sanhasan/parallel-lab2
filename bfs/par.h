@@ -47,10 +47,21 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
         return;
     }
 
+    int sqw = blocks_cnt * blocks_cnt;
+    int x0 = (i % blocks_cnt) * BLOCK_SIZE;
+    int y0 = (i / blocks_cnt % blocks_cnt) * BLOCK_SIZE;
+    int z0 = (i / sqw) * BLOCK_SIZE;
+
     int sz = q.size();
     while (sz-- > 0) {
         auto [x, y, z] = q.front();
         q.pop();
+
+        bool crosses[6] = {
+            x == x0, x + 1 == x0 + BLOCK_SIZE,
+            y == y0, y + 1 == y0 + BLOCK_SIZE,
+            z == z0, z + 1 == z0 + BLOCK_SIZE
+        };
 
         for (int d = 0; d < 6; ++d) {
             auto [xx, yy, zz] = directions[d];
@@ -59,8 +70,8 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
                 continue;
             }
 
-            int block = block_index(u, blocks_cnt);
-            if (block != i) {
+            if (crosses[d]) {
+                int block = i + xx + yy * blocks_cnt + zz * sqw;
                 blocks[block].incoming[d].points.push_back(u);
             } else if (dist[u] == -1) {
                 dist[u] = depth;
