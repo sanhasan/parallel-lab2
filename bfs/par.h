@@ -6,7 +6,7 @@
 #include <queue>
 #include <vector>
 
-constexpr int BLOCK_SIZE = 40;
+constexpr int BLOCK_SIZE = 75;
 
 struct alignas(64) Buffer {
     std::vector<Point> points;
@@ -52,25 +52,29 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
     int y0 = (i / blocks_cnt % blocks_cnt) * BLOCK_SIZE;
     int z0 = (i / sqw) * BLOCK_SIZE;
 
+    int x1 = std::min(x0 + BLOCK_SIZE, n);
+    int y1 = std::min(y0 + BLOCK_SIZE, n);
+    int z1 = std::min(z0 + BLOCK_SIZE, n);
+
     int sz = q.size();
     while (sz-- > 0) {
         auto [x, y, z] = q.front();
         q.pop();
 
         bool crosses[6] = {
-            x == x0, x + 1 == x0 + BLOCK_SIZE,
-            y == y0, y + 1 == y0 + BLOCK_SIZE,
-            z == z0, z + 1 == z0 + BLOCK_SIZE
+            x == x0, x + 1 == x1,
+            y == y0, y + 1 == y1,
+            z == z0, z + 1 == z1
         };
 
         for (int d = 0; d < 6; ++d) {
             auto [xx, yy, zz] = directions[d];
             Point u{x + xx, y + yy, z + zz};
-            if (!u.inside(n)) {
-                continue;
-            }
 
             if (crosses[d]) {
+                if (!u.inside(n)) {
+                    continue;
+                }
                 int block = i + xx + yy * blocks_cnt + zz * sqw;
                 blocks[block].incoming[d].points.push_back(u);
             } else if (dist[u] == -1) {
