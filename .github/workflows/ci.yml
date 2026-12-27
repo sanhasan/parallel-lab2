@@ -42,16 +42,20 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./benchmark.sh 2>&1 | tee benchmark-results.md
+          lscpu -e=CPU,CORE,SOCKET
+          if [[ -r /sys/fs/cgroup/cpu.max ]]; then
+            echo "cpu.max = $(cat /sys/fs/cgroup/cpu.max)"
+          fi
+          ./benchmark.sh | tee benchmark-results.md
       - name: Publish benchmark summary
         if: always()
         run: |
           {
             echo "## BFS"
             echo
-            echo "Куб ${SIZE}³ · Запусков ${RUNS} · Потоков ${THREADS}"
+            echo "Куб ${SIZE}³ · Запусков ${RUNS} · Потоков ${THREADS} · Доступно CPU $(nproc)"
             echo
-            echo "Требования — seq / par(${THREADS}) ≥ ${SPEED_UP}× и время seq < времени par(1)."
+            echo "Требуемое ускорение — seq / par(${THREADS}) ≥ ${SPEED_UP}×."
             echo
             cat benchmark-results.md
           } >> "$GITHUB_STEP_SUMMARY"

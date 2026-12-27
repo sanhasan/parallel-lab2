@@ -12,7 +12,7 @@ struct Point {
     }
 };
 
-inline constexpr Point directions[] = {
+constexpr Point directions[] = {
     {0, 0, -1}, {0, 0, 1},
     {0, -1, 0}, {0, 1, 0},
     {-1, 0, 0}, {1, 0, 0}

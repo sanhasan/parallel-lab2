@@ -6,25 +6,16 @@
 #include <queue>
 #include <vector>
 
-constexpr int BLOCK_SIZE = 40;
+constexpr int BLOCK_SIZE = 50;
+constexpr int BLOCKS_PER_TASK = 4;
 
 struct alignas(64) Buffer {
-    std::vector<Point> points[2];
+    std::vector<Point> points;
 };
 
 struct Block {
     std::queue<Point> q;
     Buffer incoming[6];
-
-    bool empty(int in) const {
-        if (!q.empty()) {
-            return false;
-        }
-        for (const auto& buffer : incoming) {
-            if (!buffer.points[in].empty()) return false;
-        }
-        return true;
-    }
 };
 
 void parallel_blocks(int left, int right, int batchSize, const auto& f) {
@@ -50,7 +41,7 @@ int block_index(Point p, int blocks_cnt) {
 }
 
 void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
-         int blocks_cnt, int depth, int out) {
+         int blocks_cnt, int depth) {
     int n = dist.n;
     auto& q = blocks[i].q;
     if (q.empty()) {
@@ -86,7 +77,7 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
                     continue;
                 }
                 int block = i + xx + yy * blocks_cnt + zz * sqw;
-                blocks[block].incoming[d].points[out].push_back(u);
+                blocks[block].incoming[d].points.push_back(u);
             } else if (dist[u] == -1) {
                 dist[u] = depth;
                 q.push(u);
@@ -95,15 +86,15 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
     }
 }
 
-void receive(Block& block, Tensor& dist, int depth, int in) {
+void receive(Block& block, Tensor& dist, int depth) {
     for (auto& buffer : block.incoming) {
-        for (Point u : buffer.points[in]) {
+        for (Point u : buffer.points) {
             if (dist[u] == -1) {
                 dist[u] = depth;
                 block.q.push(u);
             }
         }
-        buffer.points[in].clear();
+        buffer.points.clear();
     }
 }
 
@@ -121,18 +112,17 @@ Tensor par(int n, Point start) {
     dist[start] = 0;
     blocks[block_index(start, blocks_cnt)].q.push(start);
 
-    for (int depth = 0; ; ++depth) {
-        int in = depth % 2;
-        int out = 1 - in;
-
+    for (int depth = 1; ; ++depth) {
+        parallel_blocks(0, blocks_total, BLOCKS_PER_TASK, [&](int i) {
+            bfs(blocks, i, dist, blocks_cnt, depth);
+        });
         parallel_blocks(0, blocks_total, blocks_cnt, [&](int i) {
-            receive(blocks[i], dist, depth, in);
-            bfs(blocks, i, dist, blocks_cnt, depth + 1, out);
+            receive(blocks[i], dist, depth);
         });
 
         bool done = true;
         for (const auto& block : blocks) {
-            if (!block.empty(out)) {
+            if (!block.q.empty()) {
                 done = false;
                 break;
             }

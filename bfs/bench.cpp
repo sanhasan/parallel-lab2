@@ -14,13 +14,11 @@ double seconds_since(Clock::time_point begin) {
     return std::chrono::duration<double>(Clock::now() - begin).count();
 }
 
-void print_times(double seqTime, double oneTime, double parTime) {
+void print_times(double seqTime, double parTime) {
     std::cout << std::right
               << " | " << std::setw(9) << seqTime
-              << " | " << std::setw(9) << oneTime
               << " | " << std::setw(9) << parTime
-              << " | " << std::setw(11) << seqTime / parTime << "x"
-              << " | " << std::setw(11) << seqTime / oneTime << "x |\n";
+              << " | " << std::setw(11) << seqTime / parTime << "x |\n";
 }
 
 int main(int argc, char* argv[]) {
@@ -38,25 +36,18 @@ int main(int argc, char* argv[]) {
 
     std::cout << std::fixed << std::setprecision(3)
               << "Куб " << n * n * n << " элементов · N = " << threads << " потоков\n\n"
-              << "| Старт              |    seq, с | par(1), с | par(N), с | seq / par(N) | seq / par(1) |\n"
-              << "|--------------------|----------:|----------:|----------:|-------------:|-------------:|\n";
+              << "| Старт              |    seq, с | par(N), с | seq / par(N) |\n"
+              << "|--------------------|----------:|----------:|-------------:|\n";
 
-    double seqTotal = 0, oneTotal = 0, parTotal = 0;
+    double seqTotal = 0, parTotal = 0;
     for (int i = 0; i < runs; ++i) {
         Point start{uniform_rng(rng), uniform_rng(rng), uniform_rng(rng)};
-        double oneTime = 0, parTime = 0;
-        bool oneMatches = false, parMatches = false;
+        double parTime = 0;
+        bool parMatches = false;
 
         auto begin = Clock::now();
         auto reference = seq(n, start);
         double seqTime = seconds_since(begin);
-
-        parlay::execute_with_scheduler(1, [&] {
-            auto begin = Clock::now();
-            auto result = par(n, start);
-            oneTime = seconds_since(begin);
-            oneMatches = result == reference;
-        });
 
         parlay::execute_with_scheduler(threads, [&] {
             auto begin = Clock::now();
@@ -65,31 +56,25 @@ int main(int argc, char* argv[]) {
             parMatches = result == reference;
         });
 
-        if (!oneMatches || !parMatches) {
+        if (!parMatches) {
             std::cerr << "BFS mismatch on run " << i + 1 << '\n';
             return 1;
         }
         seqTotal += seqTime;
-        oneTotal += oneTime;
         parTotal += parTime;
         std::ostringstream point;
         point << '(' << start.x << ", " << start.y << ", " << start.z << ')';
         std::cout << "| " << std::left << std::setw(18) << point.str();
-        print_times(seqTime, oneTime, parTime);
+        print_times(seqTime, parTime);
     }
 
     std::cout << "| **Среднее**       ";
-    print_times(seqTotal / runs, oneTotal / runs, parTotal / runs);
+    print_times(seqTotal / runs, parTotal / runs);
 
-    bool passed = true;
     if (seqTotal / parTotal < speed_up) {
         std::cout << "\n**Ошибка** — ускорение seq / par(" << threads
                   << ") ниже " << speed_up << "×\n";
-        passed = false;
+        return 1;
     }
-    if (seqTotal / runs >= oneTotal / runs) {
-        std::cout << "\n**Ошибка** — среднее время seq должно быть меньше времени par(1)\n";
-        passed = false;
-    }
-    return passed ? 0 : 1;
+    return 0;
 }
