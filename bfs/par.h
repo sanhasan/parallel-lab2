@@ -6,7 +6,7 @@
 #include <queue>
 #include <vector>
 
-constexpr int BLOCK_SIZE = 100;
+constexpr int BLOCK_SIZE = 10;
 
 struct alignas(64) Buffer {
     std::vector<Point> points;
