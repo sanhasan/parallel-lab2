@@ -55,14 +55,14 @@ int main(int argc, char* argv[]) {
             auto begin = Clock::now();
             auto result = par(n, start);
             oneTime = seconds_since(begin);
-            oneMatches = result.data == reference.data;
+            oneMatches = result == reference;
         });
 
         parlay::execute_with_scheduler(threads, [&] {
             auto begin = Clock::now();
             auto result = par(n, start);
             parTime = seconds_since(begin);
-            parMatches = result.data == reference.data;
+            parMatches = result == reference;
         });
 
         if (!oneMatches || !parMatches) {

@@ -4,9 +4,9 @@
 #include <cstdlib>
 #include <iostream>
 #include <random>
+#include <vector>
 
-void check_bfs(Point start, const Tensor& expected) {
-    int n = expected.n;
+void check_bfs(int n, Point start, const std::vector<int>& expected) {
     if (!start.inside(n)) {
         std::cerr << "Invalid BFS test: n=" << n
                   << " start=(" << start.x << ", " << start.y << ", " << start.z << ")\n";
@@ -16,15 +16,19 @@ void check_bfs(Point start, const Tensor& expected) {
     Tensor sequential = seq(n, start);
     Tensor parallel = par(n, start);
 
+    if (expected.size() != sequential.n * sequential.n * sequential.n) {
+        std::cerr << "Invalid expected tensor size for n=" << n << '\n';
+        std::exit(1);
+    }
     for (int i = 0; i < n * n * n; ++i) {
-        if (sequential.data[i] == expected.data[i] && parallel.data[i] == expected.data[i]) {
+        if (sequential.data[i] == expected[i] && parallel.data[i] == expected[i]) {
             continue;
         }
 
         std::cerr << "BFS failed: n=" << n
                   << " start=(" << start.x << ", " << start.y << ", " << start.z << ")"
                   << " cell=(" << i % n << ", " << i / n % n << ", " << i / (n * n) << ")"
-                  << " expected=" << expected.data[i]
+                  << " expected=" << expected[i]
                   << " seq=" << sequential.data[i]
                   << " par=" << parallel.data[i] << '\n';
         std::exit(1);
@@ -32,22 +36,17 @@ void check_bfs(Point start, const Tensor& expected) {
 }
 
 void test_small_cubes() {
-    Tensor one(1);
-    one.data = {0};
-    check_bfs({0, 0, 0}, one);
+    check_bfs(1, {0, 0, 0}, {0});
 
-    Tensor two(2);
-    two.data = {
+    check_bfs(2, {0, 0, 0}, {
         0, 1,
         1, 2,
 
         1, 2,
         2, 3
-    };
-    check_bfs({0, 0, 0}, two);
+    });
 
-    Tensor three(3);
-    three.data = {
+    check_bfs(3, {1, 1, 1}, {
         3, 2, 3,
         2, 1, 2,
         3, 2, 3,
@@ -59,22 +58,22 @@ void test_small_cubes() {
         3, 2, 3,
         2, 1, 2,
         3, 2, 3
-    };
-    check_bfs({1, 1, 1}, three);
+    });
 }
 
 void check_manhattan_distances(int n, Point start) {
-    Tensor expected(n);
+    std::vector<int> expected;
+    expected.reserve(n * n * n);
     for (int z = 0; z < n; ++z) {
         for (int y = 0; y < n; ++y) {
             for (int x = 0; x < n; ++x) {
-                expected[{x, y, z}] = std::abs(x - start.x)
-                                    + std::abs(y - start.y)
-                                    + std::abs(z - start.z);
+                expected.push_back(std::abs(x - start.x)
+                                 + std::abs(y - start.y)
+                                 + std::abs(z - start.z));
             }
         }
     }
-    check_bfs(start, expected);
+    check_bfs(n, start, expected);
 }
 
 void test_block_boundaries() {

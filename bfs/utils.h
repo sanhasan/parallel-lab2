@@ -1,7 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
-#include <vector>
+#include <memory>
 
 struct Point {
     int x, y, z;
@@ -19,11 +20,15 @@ inline constexpr Point directions[] = {
 
 struct Tensor {
     std::size_t n;
-    std::vector<int> data;
+    std::unique_ptr<int[]> data;
 
-    explicit Tensor(std::size_t n) : n(n), data(n * n * n, -1) {}
+    explicit Tensor(std::size_t n) : n(n), data(new int[n * n * n]) {}
 
     int& operator[](Point p) {
         return data[p.z * n * n + p.y * n + p.x];
+    }
+
+    bool operator==(const Tensor& other) const {
+        return n == other.n && std::equal(data.get(), data.get() + n * n * n, other.data.get());
     }
 };

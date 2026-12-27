@@ -1,6 +1,7 @@
 #pragma once
 
 #include "utils.h"
+#include <algorithm>
 #include <parlay/parallel.h>
 #include <queue>
 #include <vector>
@@ -46,21 +47,10 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
         return;
     }
 
-    int sqw = blocks_cnt * blocks_cnt;
-    int x0 = (i % blocks_cnt) * BLOCK_SIZE;
-    int y0 = (i / blocks_cnt % blocks_cnt) * BLOCK_SIZE;
-    int z0 = (i / sqw) * BLOCK_SIZE;
-
     int sz = q.size();
     while (sz-- > 0) {
         auto [x, y, z] = q.front();
         q.pop();
-
-        bool crosses[6] = {
-            x == x0, x + 1 == x0 + BLOCK_SIZE,
-            y == y0, y + 1 == y0 + BLOCK_SIZE,
-            z == z0, z + 1 == z0 + BLOCK_SIZE
-        };
 
         for (int d = 0; d < 6; ++d) {
             auto [xx, yy, zz] = directions[d];
@@ -69,8 +59,8 @@ void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
                 continue;
             }
 
-            if (crosses[d]) {
-                int block = i + xx + yy * blocks_cnt + zz * sqw;
+            int block = block_index(u, blocks_cnt);
+            if (block != i) {
                 blocks[block].incoming[d].points.push_back(u);
             } else if (dist[u] == -1) {
                 dist[u] = depth;
@@ -95,6 +85,11 @@ void update_after_step(std::vector<Block>& blocks, int i, Tensor& dist,
 
 Tensor par(int n, Point start) {
     Tensor dist(n);
+    std::size_t plane = dist.n * dist.n;
+    parallel_blocks(0, n, 1, [&](int z) {
+        std::fill_n(dist.data.get() + z * plane, plane, -1);
+    });
+
     int blocks_cnt = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
     int blocks_total = blocks_cnt * blocks_cnt * blocks_cnt;
     std::vector<Block> blocks(blocks_total);

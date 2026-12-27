@@ -1,10 +1,12 @@
 #pragma once
 
 #include "utils.h"
+#include <algorithm>
 #include <queue>
 
 Tensor seq(int n, Point start) {
     Tensor dist(n);
+    std::fill_n(dist.data.get(), dist.n * dist.n * dist.n, -1);
     dist[start] = 0;
     std::queue<Point> q;
     q.push(start);
