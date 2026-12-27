@@ -77,6 +77,7 @@ void check_manhattan_distances(int n, Point start) {
 }
 
 void test_block_boundaries() {
+    check_manhattan_distances(BLOCK_SIZE + 1, {0, 0, 0});
     check_manhattan_distances(51, {50, 50, 50});
     check_manhattan_distances(68, {66, 67, 66});
     check_manhattan_distances(87, {1, 86, 43});
