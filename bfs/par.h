@@ -1,134 +1,85 @@
 #pragma once
 
-#include "utils.h"
 #include <algorithm>
-#include <parlay/parallel.h>
-#include <queue>
+#include <atomic>
+#include <stdexcept>
 #include <vector>
+#include <parlay/parallel.h>
 
-constexpr int BLOCK_SIZE = 50;
-constexpr int BLOCKS_PER_TASK = 4;
-
-struct alignas(64) Buffer {
-    std::vector<Point> points;
+struct alignas(64) Block {
+    std::vector<int> vertices;
 };
 
-struct Block {
-    std::queue<Point> q;
-    Buffer incoming[6];
-};
-
-void parallel_blocks(int left, int right, int batchSize, const auto& f) {
-    if (right - left <= batchSize) {
-        for (int i = left; i < right; ++i) {
-            f(i);
-        }
+inline void reserve_vertices(const auto& g,
+                             const std::vector<int>& current, const std::vector<int>& dist,
+                             std::vector<std::atomic<int>>& from, std::vector<Block>& blocks,
+                             int blockSize, int left, int right) {
+    if (right - left > 1) {
+        int mid = (left + right) / 2;
+        parlay::par_do(
+            [&] { reserve_vertices(g, current, dist, from, blocks, blockSize, left, mid); },
+            [&] { reserve_vertices(g, current, dist, from, blocks, blockSize, mid, right); }
+        );
         return;
     }
 
-    int mid = (left + right) / 2;
-    parlay::par_do(
-        [&] { parallel_blocks(left, mid, batchSize, f); },
-        [&] { parallel_blocks(mid, right, batchSize, f); }
-    );
+    auto& candidates = blocks[left].vertices;
+    candidates.clear();
+    int begin = left * blockSize;
+    int end = begin + std::min(blockSize, int(current.size()) - begin);
+    for (int i = begin; i < end; ++i) {
+        for (int v : g[current[i]]) {
+            if (dist[v] != -1) continue;
+            from[v].store(left, std::memory_order_relaxed);
+            candidates.push_back(v);
+        }
+    }
 }
 
-int block_index(Point p, int blocks_cnt) {
-    int x = p.x / BLOCK_SIZE;
-    int y = p.y / BLOCK_SIZE;
-    int z = p.z / BLOCK_SIZE;
-    return x + y * blocks_cnt + z * blocks_cnt * blocks_cnt;
-}
-
-void bfs(std::vector<Block>& blocks, int i, Tensor& dist,
-         int blocks_cnt, int depth) {
-    int n = dist.n;
-    auto& q = blocks[i].q;
-    if (q.empty()) {
+inline void commit_vertices(const std::vector<std::atomic<int>>& from,
+                            std::vector<int>& dist, std::vector<Block>& blocks,
+                            int depth, int left, int right) {
+    if (right - left > 1) {
+        int mid = (left + right) / 2;
+        parlay::par_do(
+            [&] { commit_vertices(from, dist, blocks, depth, left, mid); },
+            [&] { commit_vertices(from, dist, blocks, depth, mid, right); }
+        );
         return;
     }
 
-    int sqw = blocks_cnt * blocks_cnt;
-    int x0 = (i % blocks_cnt) * BLOCK_SIZE;
-    int y0 = (i / blocks_cnt % blocks_cnt) * BLOCK_SIZE;
-    int z0 = (i / sqw) * BLOCK_SIZE;
-
-    int x1 = std::min(x0 + BLOCK_SIZE, n);
-    int y1 = std::min(y0 + BLOCK_SIZE, n);
-    int z1 = std::min(z0 + BLOCK_SIZE, n);
-
-    int sz = q.size();
-    while (sz-- > 0) {
-        auto [x, y, z] = q.front();
-        q.pop();
-
-        bool crosses[6] = {
-            z == z0, z + 1 == z1,
-            y == y0, y + 1 == y1,
-            x == x0, x + 1 == x1
-        };
-
-        for (int d = 0; d < 6; ++d) {
-            auto [xx, yy, zz] = directions[d];
-            Point u{x + xx, y + yy, z + zz};
-
-            if (crosses[d]) {
-                if (!u.inside(n)) {
-                    continue;
-                }
-                int block = i + xx + yy * blocks_cnt + zz * sqw;
-                blocks[block].incoming[d].points.push_back(u);
-            } else if (dist[u] == -1) {
-                dist[u] = depth;
-                q.push(u);
-            }
-        }
+    auto& candidates = blocks[left].vertices;
+    int count = 0;
+    for (int v : candidates) {
+        // Only the winning block accesses dist[v] in this phase.
+        if (from[v].load(std::memory_order_relaxed) != left || dist[v] != -1) continue;
+        dist[v] = depth;
+        candidates[count++] = v;
     }
+    candidates.resize(count);
 }
 
-void receive(Block& block, Tensor& dist, int depth) {
-    for (auto& buffer : block.incoming) {
-        for (Point u : buffer.points) {
-            if (dist[u] == -1) {
-                dist[u] = depth;
-                block.q.push(u);
-            }
-        }
-        buffer.points.clear();
-    }
-}
+inline std::vector<int> par(const auto& g, int start, int blockSize = 128) {
+    if (blockSize <= 0) throw std::invalid_argument("blockSize must be positive");
 
-Tensor par(int n, Point start) {
-    Tensor dist(n);
-    std::size_t sqw = dist.n * dist.n;
-    parallel_blocks(0, n, 1, [&](int z) {
-        std::fill_n(dist.data.get() + z * sqw, sqw, -1);
-    });
-
-    int blocks_cnt = (n + BLOCK_SIZE - 1) / BLOCK_SIZE;
-    int blocks_total = blocks_cnt * blocks_cnt * blocks_cnt;
-    std::vector<Block> blocks(blocks_total);
-
+    std::vector<int> dist(g.size(), -1);
+    std::vector<std::atomic<int>> from(g.size());
+    std::vector<int> current{start};
+    std::vector<Block> blocks;
     dist[start] = 0;
-    blocks[block_index(start, blocks_cnt)].q.push(start);
 
-    for (int depth = 1; ; ++depth) {
-        parallel_blocks(0, blocks_total, BLOCKS_PER_TASK, [&](int i) {
-            bfs(blocks, i, dist, blocks_cnt, depth);
-        });
-        parallel_blocks(0, blocks_total, blocks_cnt, [&](int i) {
-            receive(blocks[i], dist, depth);
-        });
+    for (int depth = 1; !current.empty(); ++depth) {
+        int count = 1 + (int(current.size()) - 1) / blockSize;
+        if (int(blocks.size()) < count) blocks.resize(count);
 
-        bool done = true;
-        for (const auto& block : blocks) {
-            if (!block.q.empty()) {
-                done = false;
-                break;
-            }
-        }
-        if (done) {
-            return dist;
+        reserve_vertices(g, current, dist, from, blocks, blockSize, 0, count);
+        commit_vertices(from, dist, blocks, depth, 0, count);
+
+        current.clear();
+        for (int i = 0; i < count; ++i) {
+            const auto& next = blocks[i].vertices;
+            current.insert(current.end(), next.begin(), next.end());
         }
     }
+    return dist;
 }
