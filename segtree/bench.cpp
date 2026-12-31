@@ -1,3 +1,4 @@
+#include "seq.h"
 #include "par.h"
 
 #include <chrono>
@@ -13,10 +14,9 @@ double time_ms(const auto& f) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-// Lazy additions may sit at different heights. Compare the actual values.
-void check(const Tree& a, const Tree& b, int v = 1, Value delta = 0) {
+void check(const segmentTree& a, const segmentTree& b, int v = 1, long long delta = 0) {
     if (v >= a.base) {
-        if (a.sum[v] + delta != b.sum[v]) {
+        if (a.sums[v] + delta != b.sums[v]) {
             throw std::runtime_error("Mismatch at index " + std::to_string(v - a.base));
         }
         return;
@@ -52,12 +52,12 @@ int main(int argc, char** argv) try {
         throw std::invalid_argument("Invalid benchmark parameters");
     }
 
-    std::mt19937 rng(42);
+    std::mt19937 rng(666);
     std::uniform_int_distribution<int> index(0, n - 1), value(-1000, 1000);
-    std::vector<Value> values(n);
-    std::vector<Set> sets(size);
-    std::vector<Add> adds(size);
-    std::vector<Sum> queries(size);
+    std::vector<long long> values(n);
+    std::vector<std::pair<int, long long>> sets(size);
+    std::vector<std::tuple<int, int, long long>> adds(size);
+    std::vector<std::pair<int, int>> queries(size);
     Times set, add, sum;
     std::cout << std::fixed << std::setprecision(3)
               << "Элементов " << n << " · Операций в батче " << size
@@ -78,22 +78,22 @@ int main(int argc, char** argv) try {
                 op = {std::min(l, r), std::max(l, r) + 1};
             }
 
-            Tree a(values);
-            Tree b = a;
+            segmentTree a(values);
+            segmentTree b = a;
             std::string label = std::to_string(run);
-            double t1 = time_ms([&] { seq(a, sets); });
-            double t2 = time_ms([&] { par(b, sets); });
+            double t1 = time_ms([&] { seqSet(a, sets); });
+            double t2 = time_ms([&] { parSet(b, sets); });
             check(a, b);
             set.record(label + " · set", t1, t2);
 
-            t1 = time_ms([&] { seq(a, adds); });
-            t2 = time_ms([&] { par(b, adds); });
+            t1 = time_ms([&] { seqAdd(a, adds); });
+            t2 = time_ms([&] { parAdd(b, adds); });
             check(a, b);
             add.record(label + " · add", t1, t2);
 
-            std::vector<Value> x, y;
-            t1 = time_ms([&] { x = seq(a, queries); });
-            t2 = time_ms([&] { y = par(b, queries); });
+            std::vector<long long> x, y;
+            t1 = time_ms([&] { x = seqSum(a, queries); });
+            t2 = time_ms([&] { y = parSum(b, queries); });
             if (x != y) throw std::runtime_error("Query mismatch");
             sum.record(label + " · sum", t1, t2);
             std::cout.flush();

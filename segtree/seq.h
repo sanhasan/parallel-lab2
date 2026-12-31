@@ -1,23 +1,21 @@
 #pragma once
 
-#include "batch.h"
+#include "tree.h"
 
-struct Serial {
-    int workers() const { return 1; }
-
-    void for_each(int first, int last, const auto& f, int = 0) const {
-        for (int i = first; i < last; ++i) f(i);
+inline constexpr auto sequential = [](int l, int r, const auto& work) {
+    for (int i = l; i < r; ++i) {
+        work(i);
     }
 };
 
-inline void seq(Tree& tree, const std::vector<Set>& batch) {
-    apply_batch(tree, batch, Serial{});
+inline void seqSet(segmentTree& tree, const std::vector<std::pair<int, long long>>& batch) {
+    tree.set(batch, sequential);
 }
 
-inline void seq(Tree& tree, const std::vector<Add>& batch) {
-    apply_batch(tree, batch, Serial{});
+inline void seqAdd(segmentTree& tree, const std::vector<std::tuple<int, int, long long>>& batch) {
+    tree.add(batch, sequential);
 }
 
-inline std::vector<Value> seq(const Tree& tree, const std::vector<Sum>& batch) {
-    return apply_batch(tree, batch, Serial{});
+inline std::vector<long long> seqSum(const segmentTree& tree, const std::vector<std::pair<int, int>>& batch) {
+    return tree.sum(batch, sequential);
 }

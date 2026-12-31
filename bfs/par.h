@@ -1,84 +1,94 @@
 #pragma once
 
 #include <algorithm>
-#include <atomic>
-#include <stdexcept>
 #include <vector>
 #include <parlay/parallel.h>
 
-struct alignas(64) Block {
-    std::vector<int> vertices;
+inline constexpr int bfsDefaultBlocks = 64;
+inline constexpr int bfsDefaultThreshold = 4;
+
+inline void divideBfsRange(int left, int right, const auto& work) {
+    if (right - left < bfsDefaultThreshold) {
+        for (int i = left; i < right; ++i) {
+            work(i);
+        }
+        return;
+    }
+    int mid = left + (right - left) / 2;
+    parlay::par_do(
+        [&] { divideBfsRange(left, mid, work); },
+        [&] { divideBfsRange(mid, right, work); }
+    );
+}
+
+struct BfsBlock {
+    std::vector<int> current;
+    std::vector<int> next;
+    std::vector<std::vector<int>> outgoing;
 };
 
-inline void reserve_vertices(const auto& g,
-                             const std::vector<int>& current, const std::vector<int>& dist,
-                             std::vector<std::atomic<int>>& from, std::vector<Block>& blocks,
-                             int blockSize, int left, int right) {
-    if (right - left > 1) {
-        int mid = (left + right) / 2;
-        parlay::par_do(
-            [&] { reserve_vertices(g, current, dist, from, blocks, blockSize, left, mid); },
-            [&] { reserve_vertices(g, current, dist, from, blocks, blockSize, mid, right); }
-        );
-        return;
-    }
+inline std::vector<int> par(const auto& g) {
+    int n = int(g.size());
+    const int blockCount = std::min(bfsDefaultBlocks, n);
+    int width = n / blockCount;
+    int extra = n % blockCount;
 
-    auto& candidates = blocks[left].vertices;
-    candidates.clear();
-    int begin = left * blockSize;
-    int end = begin + std::min(blockSize, int(current.size()) - begin);
-    for (int i = begin; i < end; ++i) {
-        for (int v : g[current[i]]) {
-            if (dist[v] != -1) continue;
-            from[v].store(left, std::memory_order_relaxed);
-            candidates.push_back(v);
+    auto owner = [&](int v) {
+        if (v < extra * (width + 1)) {
+            return v / (width + 1);
         }
+        return (v - extra) / width;
+    };
+
+    std::vector<int> dist(n, -1);
+    std::vector<BfsBlock> blocks(blockCount);
+    for (auto& block : blocks) {
+        block.outgoing.resize(blockCount);
     }
-}
+    dist[0] = 0;
+    blocks[0].current.push_back(0);
 
-inline void commit_vertices(const std::vector<std::atomic<int>>& from,
-                            std::vector<int>& dist, std::vector<Block>& blocks,
-                            int depth, int left, int right) {
-    if (right - left > 1) {
-        int mid = (left + right) / 2;
-        parlay::par_do(
-            [&] { commit_vertices(from, dist, blocks, depth, left, mid); },
-            [&] { commit_vertices(from, dist, blocks, depth, mid, right); }
-        );
-        return;
-    }
+    std::vector<int> active{0};
+    for (int depth = 1; !active.empty(); ++depth) {
+        divideBfsRange(0, int(active.size()), [&](int index) {
+            int i = active[index];
+            auto& block = blocks[i];
+            int begin = i * width + std::min(i, extra);
+            int end = begin + width + (i < extra);
+            for (int u : block.current) {
+                for (int v : g[u]) {
+                    if (v < begin || v >= end) {
+                        block.outgoing[owner(v)].push_back(v);
+                    } else if (dist[v] == -1) {
+                        dist[v] = depth;
+                        block.next.push_back(v);
+                    }
+                }
+            }
+        });
 
-    auto& candidates = blocks[left].vertices;
-    int count = 0;
-    for (int v : candidates) {
-        // Only the winning block accesses dist[v] in this phase.
-        if (from[v].load(std::memory_order_relaxed) != left || dist[v] != -1) continue;
-        dist[v] = depth;
-        candidates[count++] = v;
-    }
-    candidates.resize(count);
-}
+        divideBfsRange(0, blockCount, [&](int i) {
+            auto& block = blocks[i];
+            for (int sender : active) {
+                auto& incoming = blocks[sender].outgoing[i];
+                for (int v : incoming) {
+                    if (dist[v] != -1) {
+                        continue;
+                    }
+                    dist[v] = depth;
+                    block.next.push_back(v);
+                }
+                incoming.clear();
+            }
+            block.current.swap(block.next);
+            block.next.clear();
+        });
 
-inline std::vector<int> par(const auto& g, int start, int blockSize = 128) {
-    if (blockSize <= 0) throw std::invalid_argument("blockSize must be positive");
-
-    std::vector<int> dist(g.size(), -1);
-    std::vector<std::atomic<int>> from(g.size());
-    std::vector<int> current{start};
-    std::vector<Block> blocks;
-    dist[start] = 0;
-
-    for (int depth = 1; !current.empty(); ++depth) {
-        int count = 1 + (int(current.size()) - 1) / blockSize;
-        if (int(blocks.size()) < count) blocks.resize(count);
-
-        reserve_vertices(g, current, dist, from, blocks, blockSize, 0, count);
-        commit_vertices(from, dist, blocks, depth, 0, count);
-
-        current.clear();
-        for (int i = 0; i < count; ++i) {
-            const auto& next = blocks[i].vertices;
-            current.insert(current.end(), next.begin(), next.end());
+        active.clear();
+        for (int i = 0; i < blockCount; ++i) {
+            if (!blocks[i].current.empty()) {
+                active.push_back(i);
+            }
         }
     }
     return dist;

@@ -3,11 +3,11 @@
 #include <queue>
 #include <vector>
 
-inline std::vector<int> seq(const auto& g, int start) {
+std::vector<int> seq(const auto& g) {
     std::vector<int> dist(g.size(), -1);
-    dist[start] = 0;
+    dist[0] = 0;
     std::queue<int> q;
-    q.push(start);
+    q.push(0);
 
     int depth = 0;
     while (!q.empty()) {
